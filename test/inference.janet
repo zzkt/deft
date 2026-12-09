@@ -2,7 +2,7 @@
 # deft tests: bidirectional inference
 
 (import ./helper :prefix "")
-(import deft :prefix "")
+(import ../deft :prefix "")
 
 (print "* bidirectional inference")
 

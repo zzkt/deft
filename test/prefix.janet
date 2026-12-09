@@ -2,9 +2,9 @@
 # deft tests: import prefix compatibility
 
 (import ./helper :prefix "")
-(import deft :as d)
+(import ../deft :as d)
 
-(print "\n* (import deft :prefix \"d/\")")
+(print "\n* (import ../deft :prefix \"d/\")")
 (d/deftval x :number 42)
 (cassert "deftval with 'd' prefix" x 42)
 (d/deftfn add [a :number b :number] :number (+ a b))

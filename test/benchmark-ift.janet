@@ -1,11 +1,11 @@
 # -*- mode: janet; -*-
-# Benchmark: ifT type narrowing benchmark for deft
-# https://github.com/utahplt/ifT-benchmark
+# deft benchmark: ifT type narrowing benchmark for deft
 
-# Tests type-narrowing features against deft's check-form static checker.
-# Each item has a success case (should pass) and failure case (should error).
+#  Tests type-narrowing features of deft's check-form static checker.
+#  Each item has a success case (should pass) and failure case (should error).
+#  -> https://github.com/utahplt/ifT-benchmark
 
-(import deft :prefix "")
+(import ../deft :prefix "")
 
 # test counters
 (var passed 0)
@@ -41,6 +41,7 @@
 #    success: narrowed to string, length returns number (matches :number ret)
 #    failure: return :string from true branch where x is narrowed to string,
 #             but (length x) returns :number, not :string
+
 (run-benchmark-item "positive"
   '(deftfn f [x :dynamic] :number
      (if (string? x) (length x) 0))
@@ -50,6 +51,7 @@
 #  negative — refine when condition is false
 #    success: else branch returns 0, matches :number
 #    failure: else branch returns x (:dynamic) as :string
+
 (run-benchmark-item "negative"
   '(deftfn f [x :dynamic] :number
      (if (string? x) (length x) 0))
@@ -59,6 +61,7 @@
 #  connectives — handle logic connectives (and/or/not)
 #    success: not (number? x) → length x returns number
 #    failure: return :string from else where x could be number
+
 (run-benchmark-item "connectives"
   '(deftfn f [x :dynamic] :number
      (if (not (number? x)) (length x) 0))
@@ -68,6 +71,7 @@
 #  nesting_body — nested conditionals refine intersection
 #    success: not string AND not boolean → length x returns number
 #    failure: return :string from else where x could be boolean
+
 (run-benchmark-item "nesting_body"
   '(deftfn f [x :dynamic] :number
      (if (not (string? x))
@@ -84,6 +88,7 @@
 #  struct_fields — refine type of a struct field
 #    success: field narrowed to number, return as number
 #    failure: return :string from branch where field is narrowed to number
+
 (run-benchmark-item "struct_fields"
   '(deftfn f [x :table] :number
      (def a (get x :a))
@@ -95,6 +100,7 @@
 #  tuple_elements — refine types of tuple elements
 #    success: element narrowed to number, return as number
 #    failure: return :string from branch where element is narrowed to number
+
 (run-benchmark-item "tuple_elements"
   '(deftfn f [x :tuple] :number
      (def a (in x 0))
@@ -106,6 +112,7 @@
 #  tuple_length — refine union of tuple types by length
 #    success: length 2 → number, else → string via (length (in x 0))
 #    failure: return :string from both branches where one returns number
+
 (run-benchmark-item "tuple_length"
   '(deftfn f [x :tuple] :number
      (if (= 2 (length x))
@@ -121,6 +128,7 @@
 #  alias — track test results bound to variables
 #    success: y = (string? x), if y → x is string, length ok
 #    failure: return :string when y narrows x to string (length returns number)
+
 (run-benchmark-item "alias"
   '(deftfn f [x :dynamic] :number
      (do (def y (string? x)) (if y (length x) 0)))
@@ -130,6 +138,7 @@
 #  nesting_condition — nested conditionals in condition position
 #    success: x number AND y string, + returns number
 #    failure: return :string from true branch where + returns number
+
 (run-benchmark-item "nesting_condition"
   '(deftfn f [x :dynamic y :dynamic] :number
      (if (if (number? x) (string? y) false)
@@ -143,6 +152,7 @@
 #  merge_with_union — merge refined types with union
 #     success: r is number after branches, matches :number
 #     failure: return :string from variable that was assigned number
+
 (run-benchmark-item "merge_with_union"
   '(deftfn f [x :dynamic] :number
      (var r 0)
@@ -220,8 +230,7 @@
 
 #  Summary
 
-(print)
-(printf "ifT benchmark: %d/%d passed, %d failed\n" passed total failed)
+(printf "\nifT benchmark: %d/%d passed, %d failed\n" passed total failed)
 (if (= failed 0)
   (print "All ifT benchmark items passed!")
   (do (print "Some items failed.") (os/exit 1)))

@@ -1,4 +1,7 @@
-(import deft :prefix "")
+# -*- mode: janet; -*-
+# deft tests: type variables
+
+(import ../deft :prefix "")
 
 (var *tvar-counter* 0)
 (defn fresh-tvar []

@@ -2,7 +2,7 @@
 # deft tests: typecase / typecase-strict
 
 (import ./helper :prefix "")
-(import deft :prefix "")
+(import ../deft :prefix "")
 
 (print "* typecase (using isa?)")
 

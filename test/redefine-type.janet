@@ -1,5 +1,8 @@
+# -*- mode: janet; -*-
+# deft tests: type redefinition
+
 (import ./helper :prefix "")
-(import deft :prefix "")
+(import ../deft :prefix "")
 
 (print "* type redefinition")
 
