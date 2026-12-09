@@ -63,7 +63,7 @@ There are some deft forms that share names with declarations in the Janet API (n
 
 * Defining and using types
 #+begin_quote
-I knew that signs also allow others to judge the one who makes them, and that in the course of a galactic year tastes and ideas have time to change, and the way of regarding the earlier ones depends on what comesafterwards.
+I knew that signs also allow others to judge the one who makes them, and that in the course of a galactic year tastes and ideas have time to change, and the way of regarding the earlier ones depends on what comes afterwards.
 
 —Italo Calvino, Cosmicomics.
 #+end_quote
@@ -135,7 +135,7 @@ If any parameter in the arg vector carries a type annotation, all parameters are
 
 Typed function bodies are wrapped in arg casts (checking each argument) and a return cast (checking the result). On failure, blame is assigned to the caller (bad argument) or the function (bad return).
 
-The =define= macro replaces the need to choose between ~defn~, ~deftfn~, ~var, ~def~, and ~deftval~ and provides a smooth (gradual) way of moving from untyped to typed code and back.
+The =define= macro replaces the need to choose between =defn=, =deftfn=, =var, =def=, and =deftval= and provides a smooth (gradual) way of moving from untyped to typed code and back.
 
 |-----------------------------------------+----------------------------------------------|
 | *Shape*                                   | *Behaviour*                                    |
@@ -817,7 +817,7 @@ Toggle persistent tracing to see how types are inferred. Every argument and body
 The inference engine follows the approach of Siek & Vachharajani (2008) for gradual typing, extended with bidirectional checking via Dunfield & Krishnaswami (2021).
 
 Further: [cite:@siek-vachharajani-2008] unification-based inference for gradual types;
-[cite:dunfield-krishnaswami-2021] Comprehensive survey of bidirectional type systems, covering the dual-mode (inference/checking) organisation used in deft; [cite:@miyazaki-2019] dynamic type inference for gradual Hindley–Milner.
+[cite:@dunfield-krishnaswami-2021] Comprehensive survey of bidirectional type systems, covering the dual-mode (inference/checking) organisation used in deft; [cite:@miyazaki-2019] dynamic type inference for gradual Hindley–Milner.
 
 * Features
 #+begin_quote
@@ -964,7 +964,7 @@ Unannotated parameters in ~define~ are inferred from usage in the function body,
 (deftn greet [a :string x] (string a x))   # x is :dynamic, return is :string
 #+end_src
 
-See [[#type-properties-checking-and-inference][Type properties, checking and inference]] for the details; =infer-expression=, =infer-expression-full=, =fn-type-of=, =infer-assert-type=, =with-inference-trace=, =enable-inference-trace=, =deftcheck=, and =check-form=.
+See [[Type properties, checking and inference]] for the details; =infer-expression=, =infer-expression-full=, =fn-type-of=, =infer-assert-type=, =with-inference-trace=, =enable-inference-trace=, =deftcheck=, and =check-form=.
 
 *** Type schemes
 

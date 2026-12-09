@@ -35,7 +35,7 @@
     (unless replace?
       (warn-compile (string "type :" name
                             " was redefined. Use replace-type! if this is intentional.")
-                            :strict "")))
+                            :strict (dyn *current-file*))))
   (put *type-registry* name pred)
   (put *guard-registry* name guard)
   pred)
