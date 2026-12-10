@@ -3,6 +3,7 @@
 
 (use ./core)
 (use ./inference)
+(use ./wolves)
 
 (defn- check-form-types
   ```Check a single form using bidirectional inference.
@@ -11,22 +12,40 @@ Returns a list of error strings.
   [form]
   (let [errors @[]]
     (when (and (tuple? form) (symbol? (first form)))
-      (let [name (get form 1)
-            args (get form 2)
-            body-start (if (and (> (length form) 3) (keyword? (get form 3))) 4 3)
-            return-type (if (= body-start 4) (get form 3) :dynamic)
-            body (array/slice form body-start)]
-        (when (and name args (tuple? args))
-          (let [p2 (partition 2 args)
-                arg-names (map first p2)
-                arg-types (map last p2)
-                env (fresh-arg-env arg-names arg-types)]
-            (each body-form body
-              (let [chk (infer-chk-form env body-form return-type)]
-                (when chk
-                  (array/push errors
-                    (string name ": " chk)))))))))
-    errors))
+      (def name (get form 1))
+      (def off (if (string? (get form 2)) 3 2))
+      (def args (get form off))
+      (when (and name args (or (tuple? args) (array? args)))
+        (let [parsed (parse-flex-args args)
+              pos (get parsed 0)
+              pos-T (get parsed 1)
+              opt (get parsed 3)
+              opt-T (get parsed 4)
+              rest (get parsed 5)
+              rest-name (when (and rest (rest 0) (not= :ignore (rest 0)))
+                          (rest 0))
+              rest-T (when rest (rest 1))
+              body-start (+ off 1)
+              candidate (get form body-start)
+              has-ret? (and candidate (type-spec? candidate))
+              ret (if has-ret? candidate :dynamic)
+              body (array/slice form
+                                (if has-ret? (+ body-start 1) body-start))
+              names (array/concat (array/slice pos)
+                                  (array/slice opt)
+                                  (if rest-name @[rest-name] @[]))
+              types (array/concat (array/slice pos-T)
+                                  (array/slice opt-T)
+                                  (if rest-name
+                                    @[(tuple :array (or rest-T :dynamic))]
+                                    @[]))]
+          (reset-inference!)
+          (def env (fresh-arg-env names types))
+          (each f body
+            (def chk (infer-chk-form env f ret))
+            (when chk
+              (array/push errors (string name ": " chk))))))
+      errors)))
 
 
 (defmacro deftcheck

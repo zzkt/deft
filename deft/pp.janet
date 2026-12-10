@@ -21,7 +21,8 @@
     (tuple? v) (string "(" (string/join (map pp-str v) ", ") ")")
     (nil? v) "nil"
     (boolean? v) (string v)
-    (number? v) (string v)))
+    (number? v) (string v)
+    (describe v)))
 
 (defn pp :shadow
   "Pretty-print to stdout, using :pp for records."

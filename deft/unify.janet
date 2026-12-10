@@ -51,13 +51,13 @@
   (cond
     (= tv t) true
     (type-var? t) false
-    (tuple? t) (some (partial occurs? tv) (array/slice t 1))
+    (or (tuple? t) (array? t)) (some (partial occurs? tv) t)
     false))
 
 (defn unify
   ```Unify two types. Returns a substitution table.
-Type :dynamic and :any unify with anything (gradual semantics).
-Raises an error on unification failure.
+ Types :dynamic and :any unify with anything (gradual semantics).
+ Raises an error on unification failure.
 ```
   [a b]
   (cond
@@ -84,14 +84,16 @@ Raises an error on unification failure.
               (let [rs (unify (apply-subst subst (get a 2))
                               (apply-subst subst (get b 2)))]
                 (compose-subst rs subst)))))
-        (do (var subst @{})
-          (each i (range 1 (length a))
-            (let [ai (get a i) bi (get b i)]
-              (when (and ai bi (not= ai bi))
-                (set subst (compose-subst
-                             (unify (apply-subst subst ai)
-                                    (apply-subst subst bi))
-                             subst)))))
-          subst)))
+        (if (not= (length a) (length b))
+          (error (string "compound arity mismatch: " a " vs " b))
+          (do (var subst @{})
+            (each i (range 1 (length a))
+              (let [ai (get a i) bi (get b i)]
+                (when (and ai bi (not= ai bi))
+                  (set subst (compose-subst
+                               (unify (apply-subst subst ai)
+                                      (apply-subst subst bi))
+                               subst)))))
+            subst))))
     (and (keyword? a) (keyword? b) (= a b)) @{}
     (error (string "cannot unify " a " and " b))))

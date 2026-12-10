@@ -5,8 +5,7 @@
 (var *inference-enabled* true)
 
 (var *inference-trace-enabled*
-     "When true, inference steps are printed to stderr for debugging."
-     false)
+  "When true, inference steps are printed to stderr for debugging." false)
 
 (defn enable-checking
   "Enable or disable runtime type checking."
@@ -47,15 +46,54 @@ runtime using fn-type-of.```
      "fiber?"   :fiber))
 
 
-(defn register-narrowing
- ``` Register a custom predicate for type narrowing.
-`pred-name` is the name of the predicate function as a string.
-A type is narrowed to `narrow-type` when the predicate is truthy.
+(def *predicate-exact*
+  ```Predicate -> true (and false implies value is not the narrowed type).
+ Only exact predicates refine an else-branch or the false side of a negation.
+ Derived from the built-in narrowing table.```
+  (let [exact @{}]
+    (each k (keys *predicate-narrowing*) (put exact k true))
+    exact))
 
-Example: (register-narrowing "positive-number?" :number)
+(defn register-narrowing
+ ```Register a custom predicate for type narrowing.
+ `pred-name` is the predicate name as a string, `narrow-type` is the positive
+ branch type. Predicates are usually one-way by default (i.e. false result does
+ not always imply the value is outside `narrow-type`. Set `exact?` to true if
+ the predicate is a type discriminator (i.e. false implies not `narrow-type`).
+ Omitting `exact?` leaves any existing exactness unchanged.
 ```
-  [pred-name narrow-type]
-  (put *predicate-narrowing* pred-name narrow-type))
+  [pred-name narrow-type &opt exact?]
+  (put *predicate-narrowing* pred-name narrow-type)
+  (when (not (nil? exact?))
+    (put *predicate-exact* pred-name (if exact? true nil))))
+
+(defn narrowing-exact?
+  "True if a registered narrowing predicate is an exact type discriminator."
+  [pred-name]
+  (get *predicate-exact* pred-name))
+
+(def *predicate-type-arg*
+  ```Predicate -> {:arg N :exact? bool} for tests whose type is an argument,
+  e.g. (isa? x T). The type argument must be a keyword or quoted compound form
+  at each call site to be used for narrowing.```
+  (table
+    "isa?"  (struct :arg 2 :exact? true)
+    "type=" (struct :arg 2 :exact? false)))
+
+
+(defn register-narrowing-type-arg
+  ```Register a predicate `pred-name` whose type is at `arg-index`.
+ `arg-index` is 1-based and must be at least 2 (the value being tested is arg 1).
+ Set `exact?` to true if predicate is an exact type discriminator (default false).
+ The type argument must be a keyword or quoted compound form at each call site,
+ a variable type is not narrowed.
+```
+  [pred-name arg-index &opt exact?]
+  (when (< arg-index 2)
+    (error (string "narrowing type argument must be at index 2 or later, got "
+                   arg-index)))
+  (put *predicate-type-arg* pred-name
+       (struct :arg arg-index :exact? (if exact? true false))))
 
 
 (def *op-type-schemes*

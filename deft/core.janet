@@ -4,23 +4,19 @@
 (use ./dispatch)
 
 (var *type-registry*
-  "Table mapping type labels (keywords) to their predicate functions."
-  (table))
+  "Table mapping type labels (keywords) to their predicate functions." (table))
 
 (var *guard-registry* nil)
 (var *type-predicates* nil)
 
 (var *value-types*
-  "Table mapping values to their declared type label."
-  (table))
+   "Table mapping values to their declared type label." (table))
 
 (var *var-types*
-  "Table mapping variable names (symbols) to their declared type."
-  (table))
+  "Table mapping variable names (symbols) to their declared type." (table))
 
-(def deft-refs
-  "Reference table for macroexpansion access to runtime declarations (see: init.janet)"
-  @{})
+(var deft-refs
+  "Reference table for macroexpansion access to runtime declarations (see: init.janet)"  @{})
 
 (defn deft-ref
   "Look up a deft reference by key."
@@ -30,12 +26,15 @@
 (defn register-type
   "Register a named type predicate, warning when a name is redefined."
   [name pred &opt guard replace?]
+  (when (not (or (function? pred) (cfunction? pred)))
+    (errorf "type %q predicate must be a function returning a boolean" name))
   (when (or (not (nil? (get *type-predicates* name)))
             (not (nil? (get *type-registry* name))))
     (unless replace?
-      (warn-compile (string "type :" name
-                            " was redefined. Use replace-type! if this is intentional.")
-                            :strict (dyn *current-file*))))
+      (warn-compile
+       (string "type :" name
+               " was redefined. Use replace-type! if this is intentional.")
+       :strict (dyn *current-file*))))
   (put *type-registry* name pred)
   (put *guard-registry* name guard)
   pred)
@@ -89,7 +88,6 @@
   [v]
   (or (get *value-types* v) (core-type v)))
 
-
 (defn fn-type?
   "Check if a form is a function. i.e. (:fn [args... -> ret])"
   [t]
@@ -100,16 +98,19 @@
 (defn parse-fn-type
   "Parse (:fn [arg ... -> ret]) into {:args [arg ... ] :ret ret}"
   [t]
-  (let [parts (get t 1)]
-    (var i 0)
-    (var args @[])
-    (while (< i (length parts))
-      (let [p (parts i)]
-        (if (or (= p :->) (= p (quote ->)))
-          (break)
-          (do (array/push args p) (++ i)))))
-    (let [ret (if (< i (length parts)) (parts (+ i 1)) :dynamic)]
-      {:args (tuple ;args) :ret ret})))
+  (if (and (= (length t) 3)
+           (or (array? (get t 1)) (tuple? (get t 1))))
+    {:args (tuple ;(get t 1)) :ret (get t 2)}
+    (let [parts (get t 1)]
+      (var i 0)
+      (var args @[])
+      (while (< i (length parts))
+        (let [p (parts i)]
+          (if (or (= p :->) (= p (quote ->)))
+            (break)
+            (do (array/push args p) (++ i)))))
+      (let [ret (if (< i (length parts)) (parts (+ i 1)) :dynamic)]
+        {:args (tuple ;args) :ret ret}))))
 
 (set *type-predicates*
   (table
@@ -242,6 +243,135 @@ Returns false for non-type values. (e.g. "number").
          (not= nil (or (get *type-predicates* T)
                         (get *type-registry* T))))))
 
+(defn type-op
+  "Return the keyword of a compound type form, or nil."
+  [t]
+  (when (and (tuple? t) (> (length t) 0)
+             (or (symbol? (first t)) (keyword? (first t))))
+    (keyword (first t))))
+
+(defn- type-op?
+  [t op]
+  (= op (type-op t)))
+
+(defn- flatten-type-op
+  [op forms]
+  (def out @[])
+  (each form forms
+    (if (type-op? form op)
+      (each x (array/slice form 1) (array/push out x))
+      (array/push out form)))
+  out)
+
+(defn- dedupe-types
+  [forms]
+  (def out @[])
+  (each form forms
+    (unless (find |(= $ form) out)
+      (array/push out form)))
+  out)
+
+(defn- simplify-and
+  [operands]
+  (def flat (dedupe-types (flatten-type-op :and operands)))
+  (def without-top
+    (filter (fn [x] (not (dynamic-type? x))) flat))
+  (cond
+    (empty? without-top) :dynamic
+     (= 1 (length without-top)) (first without-top)
+     (some (fn [x]
+             (and (type-op? x :not)
+                  (= 2 (length x))
+                  (find |(= $ (get x 1)) without-top)))
+           without-top)
+     (tuple :or)
+     :else
+     (let [ors (filter |(type-op? $ :or) without-top)
+           nots (filter |(type-op? $ :not) without-top)
+           others (filter (fn [x] (not (or (type-op? x :or)
+                                           (type-op? x :not))))
+                          without-top)]
+       (if (not= 1 (length ors))
+         (apply tuple :and without-top)
+         (let [alts (array/slice (first ors) 1)
+               not-targets (map (fn [n] (get n 1)) nots)
+               concrete-in-union
+               (some (fn [c] (when (find |(= $ c) alts) c))
+                     (filter keyword? others))]
+           (var remaining
+                (filter (fn [a] (not (find |(= $ a) not-targets))) alts))
+           (when concrete-in-union
+             (set remaining (filter |(= $ concrete-in-union) remaining)))
+           (cond
+             (empty? remaining) (tuple :or)
+             (= 1 (length remaining))
+             (let [alt (first remaining)
+                   kept-nots (filter (fn [n] (not (find |(= $ (get n 1)) alts)))
+                                     nots)
+                   kept-others (filter (fn [x] (not= x concrete-in-union)) others)
+                   kept (dedupe-types
+                         (array/concat @[alt] kept-nots kept-others))]
+               (if (= 1 (length kept)) (first kept) (apply tuple :and kept)))
+             :else
+              (let [kept-nots (filter (fn [n] (not (find |(= $ (get n 1)) alts)))
+                                      nots)
+                    kept (array/concat @[(apply tuple :or remaining)]
+                                       kept-nots others)]
+                (if (= 1 (length kept))
+                  (first kept)
+                  (apply tuple :and kept)))))))))
+
+
+(defn- simplify-or
+  [operands]
+  (def flat0 (dedupe-types (flatten-type-op :or operands)))
+  (def flat (filter (fn [x] (not (and (type-op? x :or) (= 1 (length x)))))
+                    flat0))
+  (cond
+    (some dynamic-type? flat) :dynamic
+    (empty? flat) (tuple :or)
+    (= 1 (length flat)) (first flat)
+    :else (apply tuple :or flat)))
+
+(defn simplify-compound-type
+  ```Simplify a compound type form.
+ Flattens :and/:or, drops :dynamic from :and, cancels double negation, and
+ removes union alternatives excluded by (:not T).```
+  [t]
+  (cond
+    (keyword? t) t
+    (fn-type? t) t
+    (and (tuple? t) (> (length t) 0)
+         (or (symbol? (first t)) (keyword? (first t))))
+    (let [op (keyword (first t))]
+      (case op
+        :and (simplify-and (map simplify-compound-type (array/slice t 1)))
+        :or (simplify-or (map simplify-compound-type (array/slice t 1)))
+        :not (if (= 2 (length t))
+               (let [inner (simplify-compound-type (get t 1))]
+                 (cond
+                   (and (tuple? inner) (= :not (first inner))
+                        (= 2 (length inner)))
+                   (get inner 1)
+                   (dynamic-type? inner) (tuple :or)
+                   (tuple :not inner)))
+               t)
+        :array (if (= 2 (length t))
+                 (tuple :array (simplify-compound-type (get t 1)))
+                 t)
+        :tuple (if (= 2 (length t))
+                 (tuple :tuple (simplify-compound-type (get t 1)))
+                 t)
+        :table (if (= 3 (length t))
+                 (tuple :table (simplify-compound-type (get t 1))
+                        (simplify-compound-type (get t 2)))
+                 t)
+        :string (if (= 2 (length t))
+                  (tuple :string (simplify-compound-type (get t 1)))
+                  t)
+        t))
+    t))
+
 (defn type=
   "Check if a value's type matches a given type."
   [v T]
@@ -298,9 +428,9 @@ Returns the (possibly wrapped) value.
             (set result
               (fn [& args]
                 (each i (range (length arg-types))
-                  (let [a (get args i)
-                        t (get arg-types i)]
-                    (when (not= nil a)
+                  (when (< i (length args))
+                    (let [a (get args i)
+                          t (get arg-types i)]
                       (cast a t (string blame ":arg" (string i) " (caller blamed)")))))
                 (let [result-val (apply value args)]
                   (cast result-val ret-type

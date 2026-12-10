@@ -87,7 +87,7 @@
  The inferred :fn contract is available at runtime via (fn-type-of 'name).
  ```
   [name args & body-tail]
-  (let [has-ret? (or (keyword? (first body-tail)) (compound-type? (first body-tail)))
+  (let [has-ret? (type-spec? (first body-tail))
         raw-ret-type (if has-ret? (first body-tail) :dynamic)
         body (if has-ret? (array/slice body-tail 1) body-tail)
         parsed (parse-flex-args args)
@@ -164,13 +164,8 @@ Handles typed-params, untyped-params, inference/non-inference cases,
           (array/slice rest body-start)
           :dynamic docstring kw-map opt-names opt-types rest-info))
       (let [candidate (rest body-start)
-            ret-is-fn-type (and (tuple? candidate)
-                                (= :fn (first candidate))
-                                (> (length candidate) 1))
             has-ret? (and (> (length rest) body-start)
-                          (or (keyword? candidate)
-                              (compound-type? candidate)
-                              ret-is-fn-type))
+                          (type-spec? candidate))
             ret-type (if has-ret? candidate :dynamic)
             body-tail (if has-ret? (array/slice rest (+ body-start 1))
                         (array/slice rest body-start))]
@@ -307,21 +302,84 @@ Every positional arg must have a type spec.```
          (set ,name ,v)))))
 
 
+(defn- predicate-arity-ok?
+  "True if a raw fn parameter list accepts only a single positional argument."
+  [params]
+  (var required 0)
+  (var optional? false)
+  (var variadic? false)
+  (each p params
+    (cond
+      (= p '&) (set variadic? true)
+      (= p '&opt) (set optional? true)
+      (= p '&keys) nil
+      (or optional? variadic?) nil
+      (++ required)))
+  (and (<= required 1)
+       (or (= required 1) optional? variadic?)))
+
+
+(defn- predicate-return-ok?
+  "True if an inferred or declared predicate return is boolean(ish)."
+  [ret]
+  (or (= ret :boolean) (= ret :nil) (= ret :dynamic)))
+
+
+(defn- check-type-predicate
+  ```Reject an obviously unusable predicate at deftype expansion.
+ A predicate must accept one positional argument and return a boolean.```
+  [name pred]
+  (cond
+    # c1
+    (and (tuple? pred) (= 'fn (first pred)))
+    (let [named? (not (or (array? (get pred 1)) (tuple? (get pred 1))))
+          params (if named? (get pred 2) (get pred 1))
+          body-start (if named? 3 2)]
+      (when (not (or (array? params) (tuple? params)))
+        (errorf "deftype %q predicate must accept one argument" name))
+      (when (not (predicate-arity-ok? params))
+        (errorf "deftype %q predicate must accept one argument" name))
+      (let [infer-form (apply tuple 'fn params (array/slice pred body-start))
+            fn-type (try (infer-expression infer-form) ([_] nil))]
+      (when (and fn-type (fn-type? fn-type))
+        (def ret (get fn-type 2))
+        (when (not (predicate-return-ok? ret))
+          (errorf "deftype %q predicate must return :boolean or :nil (inferred %s)"
+                  name ret)))))
+    # c2
+    (symbol? pred)
+    (let [scheme (fn-type-of pred)]
+      (when (and scheme (fn-type? scheme))
+        (def args (get scheme 1))
+        (when (and (or (array? args) (tuple? args)) (= 0 (length args)))
+          (errorf "deftype %q predicate must accept one argument" name))
+        (def ret (get scheme 2))
+        (when (not (predicate-return-ok? ret))
+          (errorf "deftype %q predicate must return :boolean or :nil (declared %s)"
+                  name ret))))))
+
+
 (defmacro deftype
  ```Register the type `name` with a predicate function `pred` or compound form.
- If pred is a keyword, creates an alias for an existing type
- e.g. (deftype :filepath :string) has same check as :string.
-The `replace?` flag must be set to replace or update a defintion.```
+ If `pred` is a keyword, creates an alias for an existing type,
+ e.g. (deftype :filepath :string) has same check as :string. If  `pred` is a
+ function, it must accept a single argument and return boolean(ish) to be usable
+ as a type predicate.
+ Set the `replace?` flag to true to update an existing defintion.
+```
   [name pred &opt replace?]
   (let [register-type-fn (deft-ref 'register-type)]
     (cond
       (keyword? pred)
-        ~(,register-type-fn ',name (fn [v] ,(expand-type-form pred)) nil ,replace?)
+        ~(,register-type-fn ',name (fn [v] ,(expand-type-form pred))
+                              nil ,replace?)
       (and (tuple? pred)
-           (find |(= (strip-module-prefix (first pred)) $)
-                 '(or and not define :array :tuple :table :string)))
-        ~(,register-type-fn ',name (fn [v] ,(expand-type-form pred)) nil ,replace?)
-      ~(,register-type-fn ',name ,pred nil ,replace?))))
+           (type-form-op? pred))
+        ~(,register-type-fn ',name (fn [v] ,(expand-type-form pred))
+                              nil ,replace?)
+      (do
+        (check-type-predicate name pred)
+        ~(,register-type-fn ',name ,pred nil ,replace?)))))
 
 
 (defmacro deftrecord
@@ -573,8 +631,7 @@ Generates `<name>`, `<name>-extend`, and `<name>-remove` helpers.
         deftype-form?
         (and (= (length args) 1)
              (or (not (tuple? pred))
-                 (find |(= (strip-module-prefix (first pred)) $)
-                       '(or and not define fn :array :tuple :table :string))))
+                 (replace-type-op? pred)))
         enum-form?
         (and (= (length args) 1)
              (or (table? pred) (struct? pred)))]

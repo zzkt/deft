@@ -32,7 +32,7 @@ pair parsing but preserved in the returned parameter tuple.```
 
 (defn- simple-type-pred
   "Resolve a type keyword to its core Janet predicate symbol at macroexpansion
-   time, or nil for complex/user types that need the generic cast."
+ time, or nil for complex/user types that need the generic cast."
   [t]
   (get {:number 'number?
         :string 'string?
@@ -50,12 +50,7 @@ pair parsing but preserved in the returned parameter tuple.```
 
 
 (defn- inline-simple-check
-  "Build an inline cast check for an argument/keyword value.
-   - pred-sym present (simple builtin type): emit
-       (when (checking-enabled) (when (not (pred x)) (errorf ... cite)))
-   - pred-sym nil: falls through to generic cast (fn/compound/user types),
-     or nil for :dynamic/:any (no check emitted).
-   Returns the form to splice, or nil if nothing should be emitted."
+  "Build an inline cast check for an argument/keyword value."
   [pred-sym n t blame]
   (cond
     (nil? pred-sym)
@@ -74,20 +69,15 @@ pair parsing but preserved in the returned parameter tuple.```
 
 
 (defn build-arg-casts
-  "Build cast forms for a deft function's arguments.
-   Positional args are cast unconditionally.  Optional (&opt) args are
-   cast only when non-nil (Janet defaults them to nil).  A typed rest
-   arg is cast as a [:tuple T] value.
+  ```Build cast forms for a deft function's arguments.
 
-   Optimizations over generic cast:
-   - :dynamic/:any args emit nothing (zero-cost dynamic)
-   - Simple keyword types pre-resolve predicate at expansion, emit
-     inline (when (not (pred? x)) (error ...)) — no table lookup per call
-   - Compound/fn-type args use generic cast (can't inline)"
+ Positional args are cast unconditionally. Optional (&opt) args are cast only
+ when non-nil. A typed rest arg is cast as a [:tuple T] value.
+```
   [name arg-names arg-types &opt fopt-names fopt-types rest-name rest-type]
-  (def opt-names (or fopt-names @[]))
-  (def opt-types (or fopt-types @[]))
-  (let [out @[]]
+  (let [opt-names (or fopt-names @[])
+        opt-types (or fopt-types @[])
+        out @[]]
     (each i (range (length arg-names))
       (let [n (arg-names i) t (or (arg-types i) :dynamic)
             blame (tuple 'string (string name ":" n) " (caller blamed)")
@@ -100,9 +90,10 @@ pair parsing but preserved in the returned parameter tuple.```
         (when inner (array/push out (tuple 'when (tuple 'not= nil n) inner)))))
     (when (and rest-name rest-type (not (dynamic-type? rest-type)))
       (array/push out
-        (tuple (deft-ref 'cast) rest-name
-               (tuple 'quote (tuple :tuple rest-type))
-               (tuple 'string (string name ":" rest-name) " (caller blamed)"))))
+                  (tuple (deft-ref 'cast) rest-name
+                         (tuple 'quote (tuple :tuple rest-type))
+                         (tuple 'string (string name ":" rest-name)
+                                 " (caller blamed)"))))
     out))
 
 
@@ -256,29 +247,62 @@ pair parsing but preserved in the returned parameter tuple.```
     x))
 
 
+(defn type-form-op
+  "Return the keyword head of a compound type form, accepting both symbol
+   and keyword spellings, e.g. (not T) and (:not T). Returns nil otherwise."
+  [form]
+  (when (and (tuple? form) (> (length form) 0))
+    (def op (strip-module-prefix (first form)))
+    (cond
+      (keyword? op) op
+      (symbol? op) (keyword op))))
+
+
+(def *type-form-ops*
+  "Compound type forms recognised by deftype/expand-type-form."
+  [:or :and :not :define :array :tuple :table :string])
+
+
+(def *replace-type-ops*
+  "Type forms that make replace-type! dispatch to deftype (incl. raw fn)."
+  (array/concat @[:fn] *type-form-ops*))
+
+
+(defn type-form-op?
+  "True when form is a deftype compound type form."
+  [form]
+  (find |(= (type-form-op form) $) *type-form-ops*))
+
+
+(defn replace-type-op?
+  "True when form dispatches replace-type! to deftype."
+  [form]
+  (find |(= (type-form-op form) $) *replace-type-ops*))
+
+
 (defn expand-type-form
   [expr]
   (let [type-pred-fn (deft-ref 'type-predicate)]
     (if (keyword? expr)
       (tuple (tuple type-pred-fn expr) 'v)
       (if (tuple? expr)
-        (case (strip-module-prefix (first expr))
-          'or  (apply tuple 'or (map expand-type-form (array/slice expr 1)))
-          'and (apply tuple 'and (map expand-type-form (array/slice expr 1)))
-          'not (tuple 'not (expand-type-form (expr 1)))
-           'define (let [[arg-names arg-types] (parse-flex-args (expr 1))
-                         body (array/slice expr 2)
-                         checks (map (fn [n t]
-                                       (tuple (tuple type-pred-fn
-                                                    (if (tuple? t) (tuple 'quote t) t))
+        (case (type-form-op expr)
+          :or  (apply tuple 'or (map expand-type-form (array/slice expr 1)))
+          :and (apply tuple 'and (map expand-type-form (array/slice expr 1)))
+          :not (tuple 'not (expand-type-form (expr 1)))
+          :define (let [[arg-names arg-types] (parse-flex-args (expr 1))
+                        body (array/slice expr 2)
+                        checks (map (fn [n t]
+                                      (tuple (tuple type-pred-fn
+                                                   (if (tuple? t) (tuple 'quote t) t))
                                              n))
-                                     arg-names arg-types)]
-                     ~((fn [,;arg-names] (and ,;checks ,;body)) v))
-           ':array (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
-           ':tuple (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
-           ':table (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
-           ':string (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
-           (tuple expr 'v))
+                                    arg-names arg-types)]
+                    ~((fn [,;arg-names] (and ,;checks ,;body)) v))
+          :array (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
+          :tuple (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
+          :table (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
+          :string (tuple (tuple type-pred-fn (tuple 'quote expr)) 'v)
+          (tuple expr 'v))
         (errorf "invalid type form: %q" expr)))))
 
 
@@ -349,9 +373,7 @@ body-tail from `(name args ret-type & body)` and returns the macro expansion.
   (let [has-doc? (string? args)
         actual-args (if has-doc? ret-type args)
         ret-preview (if has-doc? (first body) ret-type)
-        has-ret? (or (keyword? ret-preview)
-                     (fn-type? ret-preview)
-                     (compound-type? ret-preview))
+        has-ret? (type-spec? ret-preview)
         final-ret-type (if has-ret?
                         (if has-doc? (first body) ret-type)
                         :dynamic)
@@ -368,6 +390,8 @@ body-tail from `(name args ret-type & body)` and returns the macro expansion.
         arg-casts (build-arg-casts name arg-names arg-types)
         return-cast (build-return-cast name final-ret-type body-tail)
         out @[defn-kind name fn-params]]
+    (put ((deft-ref 'inferred-fn-types)) name
+         (tuple :fn arg-types final-ret-type))
     (when docstring (array/push out docstring))
     (each c arg-casts (array/push out c))
     (array/push out return-cast)
