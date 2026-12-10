@@ -40,12 +40,18 @@ Returns a list of error strings.
                                     @[(tuple :array (or rest-T :dynamic))]
                                     @[]))]
           (reset-inference!)
-          (def env (fresh-arg-env names types))
-          (each f body
-            (def chk (infer-chk-form env f ret))
-            (when chk
-              (array/push errors (string name ": " chk))))))
-      errors)))
+          (let [env (fresh-arg-env names types)
+                n-body (length body)]
+            (if (= 0 n-body)
+              (let [chk (infer-chk-form env nil ret)]
+                (when chk
+                  (array/push errors (string name ": " chk))))
+              (each i (range n-body)
+                (let [expected (if (= i (- n-body 1)) ret :any)
+                      chk (infer-chk-form env (body i) expected)]
+                  (when chk
+                    (array/push errors (string name ": " chk)))))))
+          errors)))))
 
 
 (defmacro deftcheck

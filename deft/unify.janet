@@ -26,8 +26,8 @@
     (let [op (first t)]
       (case op
         :fn (tuple :fn
-              (map (partial apply-subst subst) (get t 1))
-              (apply-subst subst (get t 2)))
+               (map (partial apply-subst subst) (get t 1))
+               (apply-subst subst (get t 2)))
         (apply tuple op (map (partial apply-subst subst) (array/slice t 1)))))
     t))
 
@@ -56,7 +56,6 @@
 
 (defn unify
   ```Unify two types. Returns a substitution table.
- Types :dynamic and :any unify with anything (gradual semantics).
  Raises an error on unification failure.
 ```
   [a b]
@@ -76,24 +75,24 @@
           (if (not= (length args-a) (length args-b))
             (error (string "arity mismatch"))
             (do (var subst @{})
-              (each i (range (length args-a))
-                (set subst (compose-subst
-                             (unify (apply-subst subst (args-a i))
-                                    (apply-subst subst (args-b i)))
-                             subst)))
-              (let [rs (unify (apply-subst subst (get a 2))
-                              (apply-subst subst (get b 2)))]
-                (compose-subst rs subst)))))
-        (if (not= (length a) (length b))
-          (error (string "compound arity mismatch: " a " vs " b))
-          (do (var subst @{})
-            (each i (range 1 (length a))
-              (let [ai (get a i) bi (get b i)]
-                (when (and ai bi (not= ai bi))
+                (each i (range (length args-a))
                   (set subst (compose-subst
-                               (unify (apply-subst subst ai)
-                                      (apply-subst subst bi))
-                               subst)))))
-            subst))))
+                              (unify (apply-subst subst (args-a i))
+                                     (apply-subst subst (args-b i)))
+                              subst)))
+                (let [rs (unify (apply-subst subst (get a 2))
+                                (apply-subst subst (get b 2)))]
+                  (compose-subst rs subst)))))
+        (if (not= (length a) (length b))
+          (error (string/format "compound arity mismatch: %q vs %q" a b))
+          (do (var subst @{})
+              (each i (range 1 (length a))
+                (let [ai (get a i) bi (get b i)]
+                  (when (and ai bi (not= ai bi))
+                    (set subst (compose-subst
+                                (unify (apply-subst subst ai)
+                                       (apply-subst subst bi))
+                                subst)))))
+              subst))))
     (and (keyword? a) (keyword? b) (= a b)) @{}
-    (error (string "cannot unify " a " and " b))))
+    (error (string/format "cannot unify %q and %q" a b))))
